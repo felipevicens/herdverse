@@ -140,3 +140,54 @@ test('cualquier bajada del contexto se cuenta como compact', async () => {
   fs.appendFileSync(file, line('h', 5_000));
   assert.equal((await src.read(agent)).context.compactions, 2, 'mismo valor no es bajada');
 });
+
+test('un compact se cuenta al instante con la linea compact_boundary, sin esperar a la siguiente respuesta ni contarlo dos veces', async () => {
+  const { h, main: file } = home();
+  const line = (id, n) => `${JSON.stringify({ type: 'assistant', message: { id, model: 'm', usage: { input_tokens: n, output_tokens: 1 } } })}\n`;
+  const boundary = (trigger, post) => `${JSON.stringify({ type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger, preTokens: 90_000, postTokens: post } })}\n`;
+  const src = createTranscriptSource({ home: h });
+  fs.writeFileSync(file, line('a', 30_000) + line('b', 90_000));
+  assert.equal((await src.read(agent)).context.compactions, 0);
+  fs.appendFileSync(file, boundary('manual', 12_000));
+  const t = await src.read(agent);
+  assert.equal(t.context.compactions, 1, 'se ve antes de que el agente conteste');
+  assert.equal(t.context.used, 12_000, 'y el contexto ya baja');
+  fs.appendFileSync(file, line('c', 14_000));
+  assert.equal((await src.read(agent)).context.compactions, 1, 'la respuesta que baja por ese compact no cuenta otra vez');
+  fs.appendFileSync(file, line('d', 20_000) + line('e', 6_000));
+  assert.equal((await src.read(agent)).context.compactions, 2, 'una bajada posterior sin linea sigue contando');
+  fs.appendFileSync(file, boundary('auto', 5_000));
+  assert.equal((await src.read(agent)).context.compactions, 3, 'tambien el automatico');
+  // una linea que solo menciona la palabra no es un compact
+  fs.appendFileSync(file, `${JSON.stringify({ type: 'user', message: { content: 'compact_boundary' } })}\n`);
+  assert.equal((await src.read(agent)).context.compactions, 3);
+});
+
+test('un /clear (sesion nueva en el mismo panel) suma al contador de compacts, incluso antes de que la sesion nueva tenga transcripcion', async () => {
+  const state = createState();
+  const snap = (session) => ({ workspaces: [], tabs: [], agents: [{ pane_id: 'p1', agent: 'claude', agent_status: 'idle', agent_session: { value: session } }] });
+  state.applySnapshot(snap('s1'));
+  const reads = [];
+  const source = { read: async (a) => { reads.push(a.session); return a.session === 's1' ? { up: 1, down: 1, cache: 1, cacheWrite: 0, context: { used: 50_000, model: 'm', window: 600_000, compactions: 2 } } : null; } };
+  const poll = startTokens({ state, source, intervalMs: 1_000_000 });
+  await poll.tick();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(state.view().agents[0].tokens.context.compactions, 2);
+  state.applySnapshot(snap('s2'));
+  await poll.tick();
+  await new Promise((r) => setTimeout(r, 5));
+  const ctx = state.view().agents[0].tokens.context;
+  assert.equal(ctx.compactions, 3, 'los 2 de antes mas el clear: el contador del panel nunca baja');
+  assert.equal(ctx.used, 0);
+  poll.stop();
+});
+
+test('los mensajes de error sinteticos y las respuestas sin uso no cuentan como una bajada del contexto', async () => {
+  const { h, main: file } = home();
+  const line = (id, n, extra = {}, model = 'm') => `${JSON.stringify({ type: 'assistant', ...extra, message: { id, model, usage: { input_tokens: n, output_tokens: 0 } } })}\n`;
+  const src = createTranscriptSource({ home: h });
+  fs.writeFileSync(file, line('a', 80_000) + line('e', 0, { isApiErrorMessage: true }, '<synthetic>') + line('b', 0) + line('c', 85_000));
+  const t = await src.read(agent);
+  assert.equal(t.context.compactions, 0);
+  assert.equal(t.context.used, 85_000);
+});

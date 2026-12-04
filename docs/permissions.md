@@ -58,7 +58,7 @@ The context limit is not in the transcript. It is the "Auto-compact window" that
 
 With `--allow-input`, the Claude and agy panel has a **Context** button: it types `/context` into the agent (only if it is free), waits for it to finish painting and shows you the "Context Usage" block exactly as the agent shows it, with its colors and the breakdown by category. The command stays in the agent's history, just like with `/model`.
 
-**Compact.** When a Claude agent's context drops between two consecutive responses (normally it only grows), the viewer takes it for a compact: the creature leaves its desk, goes to the lounge's trash bin, tosses some papers and goes back to work. A `/clear` causes a similar drop and is treated the same. Old compacts are not replayed when you open the viewer, only the ones that happen while it is open.
+**Compact.** The viewer notices a compact in three ways, all from local data and without touching the agent: the `compact_boundary` line that Claude writes in the transcript the moment it compacts (automatic or `/compact`), a drop of the context between two consecutive responses (older Claude versions, or when the context is trimmed in place), and a new session in the same pane (`/clear`). Then the creature leaves its desk, goes to the lounge's trash bin, tosses some papers and goes back to work. Synthetic error messages do not count. Old compacts are not replayed when you open the viewer, only the ones that happen while it is open.
 
 ## Typing to the agent
 

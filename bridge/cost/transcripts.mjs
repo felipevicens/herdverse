@@ -56,6 +56,18 @@ function scan(file, st) {
       const lines = (st.carry + buf.toString('utf8')).split('\n');
       st.carry = lines.pop(); // la ultima puede estar a medias
       for (const line of lines) {
+        // un compact deja una linea del sistema al instante (subtype compact_boundary), con los tokens que quedan.
+        // La caida del contexto solo se veria en la siguiente respuesta del agente, que con un /compact manual puede tardar.
+        if (st.track && line.includes('"compact_boundary"')) {
+          let b;
+          try { b = JSON.parse(line); } catch { continue; }
+          if (b?.type !== 'system' || b?.subtype !== 'compact_boundary') continue;
+          st.compactions = (st.compactions ?? 0) + 1;
+          const post = b.compactMetadata?.postTokens;
+          if (st.last && Number.isFinite(post) && post > 0) st.last = { ...st.last, used: post };
+          st.skipDrop = true; // la proxima respuesta ya baja por este compact: no se cuenta otra vez
+          continue;
+        }
         // se evita parsear lo que no lleva uso: la gran mayoria de las lineas
         if (!line.includes('"usage"') || !line.includes('"assistant"')) continue;
         let o;
@@ -64,11 +76,18 @@ function scan(file, st) {
         if (o?.type !== 'assistant' || !m?.usage) continue;
         const id = m.id ?? o.requestId ?? o.uuid;
         if (!id) continue;
-        if (st.track) { // transcripcion principal: el contexto es lo que se envio en la ultima respuesta
+        // los mensajes de error que Claude escribe el mismo (modelo <synthetic>, sin uso) no son respuestas del modelo
+        const synthetic = o.isApiErrorMessage === true || m.model === '<synthetic>';
+        if (st.track && !synthetic) { // transcripcion principal: el contexto es lo que se envio en la ultima respuesta
           const used = num(m.usage.input_tokens) + num(m.usage.cache_read_input_tokens) + num(m.usage.cache_creation_input_tokens);
-          // un compact (o un /clear) se nota porque el contexto baja entre dos respuestas seguidas; si no, solo crece
-          if (st.last && used < st.last.used) st.compactions = (st.compactions ?? 0) + 1;
-          st.last = { used, model: typeof m.model === 'string' ? m.model.slice(0, 80) : null };
+          // una respuesta cortada o sin uso (0) no es un punto de referencia
+          if (used > 0) {
+            // sin linea de compact (versiones anteriores de Claude), la caida del contexto entre dos respuestas seguidas
+            // tambien lo delata; si no, solo crece
+            if (st.last && used < st.last.used && !st.skipDrop) st.compactions = (st.compactions ?? 0) + 1;
+            st.skipDrop = false;
+            st.last = { used, model: typeof m.model === 'string' ? m.model.slice(0, 80) : null };
+          }
         }
         const prev = st.byId.get(id) ?? [0, 0, 0, 0];
         st.byId.set(id, FIELDS.map((f, i) => Math.max(prev[i], num(m.usage[f]))));
