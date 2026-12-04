@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { normalize } from '../bridge/state.mjs';
 import { Crowd } from '../web/crowd.js';
 import { createRng } from '../web/model.js';
-import { deskFeet, doorPosition, poiSpots, rugBounds, LOUNGE_TOP } from '../web/layout.js';
+import { binSpot, deskFeet, doorPosition, poiSpots, rugBounds, LOUNGE_TOP } from '../web/layout.js';
 
 const base = JSON.parse(fs.readFileSync(new URL('./fixtures/snapshot.json', import.meta.url)));
 
@@ -233,4 +233,58 @@ test('los puntos del lounge de poiSpots coinciden con donde se quedan', () => {
   }
   assert.ok(ok, 'deberia llegar a un punto de interes');
   assert.ok(rug.y0 > LOUNGE_TOP);
+});
+
+test('un compact manda al agente a la papelera, tira papeles que caen dentro y vuelve a su puesto', () => {
+  const crowd = new Crowd({ rng: createRng(5) });
+  const withCompactions = (n) => { const v = view(); v.agents.find((a) => a.id === 'w1:p1').tokens = { context: { used: 1, window: 2, compactions: n } }; return v; };
+  crowd.sync(withCompactions(2));
+  run(crowd, 12);
+  const e = crowd.entities.get('w1:p1');
+  const room = crowd.layout.roomsById.get(e.roomId);
+  assert.equal(e.compact, null, 'la primera lectura solo fija el punto de partida');
+  crowd.sync(withCompactions(2));
+  assert.equal(e.compact, null, 'sin cambio en el contador no hay animacion');
+  crowd.sync(withCompactions(3));
+  assert.ok(e.compact, 'el contador sube: empieza la animacion');
+  let papers = 0;
+  for (let t = 0; t < 7; t += 0.05) { crowd.update(0.05); papers = Math.max(papers, crowd.particles.filter((p) => p.paper).length); }
+  assert.ok(papers >= 1, 'salen papeles');
+  assert.ok(crowd.binHit.has(room.id), 'algun papel cayo en la papelera');
+  assert.equal(e.compact, null, 'la animacion termina');
+  run(crowd, 8);
+  assert.ok(near(e, deskFeet(room, e.slot)), 'vuelve a su escritorio');
+  const bin = binSpot(room);
+  assert.ok(bin.x > room.x && bin.x < room.x + room.w && bin.standX > room.x && bin.y > bin.top, 'la papelera cae dentro de la sala');
+});
+
+test('paginar cambia de salas: las criaturas nuevas aparecen sentadas y las de la pagina anterior desaparecen', () => {
+  const list = [1, 2, 3, 4, 5, 6].map((n) => agentSnap(`p${n}`, `w${n}`, n === 6 ? 'blocked' : 'idle'));
+  const crowd = new Crowd({ rng: createRng(3) });
+  crowd.sync(normalize(manySnap(list)));
+  assert.equal(crowd.layout.pages, 2);
+  assert.equal(crowd.entities.size, 4);
+  assert.equal(crowd.hiddenAgents, 2);
+  assert.equal(crowd.hiddenBlocked, 1, 'el bloqueado esta en una pagina oculta');
+  assert.equal(crowd.turnPage(1), true);
+  assert.equal(crowd.layout.page, 1);
+  assert.deepEqual([...crowd.entities.keys()].sort(), ['p5', 'p6'].map((id) => crowd.entities.get(id).id).sort());
+  for (const e of crowd.entities.values()) {
+    assert.equal(e.alpha, 1, 'visibles al momento');
+    assert.ok(near(e, deskFeet(crowd.room(e), e.slot)), 'ya en su puesto');
+  }
+  assert.equal(crowd.hiddenBlocked, 0);
+  crowd.turnPage(1);
+  assert.equal(crowd.layout.page, 0, 'da la vuelta');
+});
+
+test('si desaparecen workspaces y la pagina ya no existe, se vuelve a la ultima', () => {
+  const six = [1, 2, 3, 4, 5, 6].map((n) => agentSnap(`p${n}`, `w${n}`, 'idle'));
+  const crowd = new Crowd({ rng: createRng(3) });
+  crowd.sync(normalize(manySnap(six)));
+  crowd.turnPage(1);
+  crowd.sync(normalize(manySnap(six.slice(0, 3))));
+  assert.equal(crowd.layout.page, 0);
+  assert.equal(crowd.entities.size, 3);
+  assert.equal(crowd.turnPage(1), false, 'con una sola pagina no hay a donde ir');
 });

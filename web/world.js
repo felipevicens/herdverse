@@ -1,9 +1,10 @@
 // El mundo: fondo ASCII punteado y animado en capas, y las salas con sus escritorios y su lounge.
 // Todo se pre-renderiza una vez; por fotograma solo se desplazan las capas.
 import {
-  W, H, ROOM_BOTTOM, LOUNGE_TOP, LOUNGE_H, deskPosition, doorPosition,
+  W, H, ROOM_BOTTOM, LOUNGE_TOP, LOUNGE_H, binSpot, deskPosition, doorPosition,
 } from './layout.js';
 import { createRng, fmtTokens, TOKEN_COLOR } from './model.js';
+import { Q } from './quality.js';
 
 // "Herdverse Mono" es la fuente empaquetada en web/fonts (DejaVu Sans Mono recortada);
 // las demas solo entran si no cargara, para que el aspecto no dependa de cada maquina.
@@ -48,8 +49,9 @@ export function createWorld({ cell = 8, bg = 'slow', seed = 7 } = {}) {
 
   function newLayer() {
     const c = document.createElement('canvas');
-    c.width = W; c.height = H;
+    c.width = Math.ceil(W * Q); c.height = Math.ceil(H * Q);
     const g = c.getContext('2d');
+    g.scale(Q, Q);
     g.font = font(cell + 2);
     g.textBaseline = 'top';
     return { c, g };
@@ -121,7 +123,7 @@ export function createWorld({ cell = 8, bg = 'slow', seed = 7 } = {}) {
 
   function drawBackground(ctx, time) {
     const t = speed === 0 ? 0 : time;
-    ctx.drawImage(sky.c, 0, 0);
+    ctx.drawImage(sky.c, 0, 0, W, H);
     ctx.font = font(cell + 4);
     ctx.textBaseline = 'top';
     for (const s of stars) {
@@ -142,10 +144,10 @@ export function createWorld({ cell = 8, bg = 'slow', seed = 7 } = {}) {
     }
     ridges.forEach((L, i) => {
       const ox = -((t * RIDGE_SPEED[i] * speed) % W);
-      ctx.drawImage(L.c, ox, 0); ctx.drawImage(L.c, ox + W, 0);
+      ctx.drawImage(L.c, ox, 0, W, H); ctx.drawImage(L.c, ox + W, 0, W, H);
     });
     const gx = -((t * 12 * speed) % W);
-    ctx.drawImage(ground.c, gx, 0); ctx.drawImage(ground.c, gx + W, 0);
+    ctx.drawImage(ground.c, gx, 0, W, H); ctx.drawImage(ground.c, gx + W, 0, W, H);
   }
 
   // lounge pre-renderizado por ancho de sala (alfombra, sofa, recreativa, cafetera, planta)
@@ -153,8 +155,9 @@ export function createWorld({ cell = 8, bg = 'slow', seed = 7 } = {}) {
   function loungeArt(w) {
     if (loungeCache.has(w)) return loungeCache.get(w);
     const c = document.createElement('canvas');
-    c.width = w; c.height = LOUNGE_H;
+    c.width = Math.ceil(w * Q); c.height = Math.ceil(LOUNGE_H * Q);
     const g = c.getContext('2d');
+    g.scale(Q, Q);
     g.font = font(11); g.textBaseline = 'top';
     const cx = w / 2; const cy = 66; const rx = Math.min(105, w * 0.28); const ry = 30;
     for (let gy = cy - ry; gy <= cy + ry; gy += 9) {
@@ -202,6 +205,19 @@ export function createWorld({ cell = 8, bg = 'slow', seed = 7 } = {}) {
       ctx.fillStyle = Math.floor(time) % 2 ? '#2a3a55' : '#25252b';
       ctx.fillRect(ax, ay, 20, 16);
     }
+    // papelera: se sacude cuando cae un papel y los deja asomando unos segundos
+    const bin = binSpot(room);
+    const since = crowd.clock - (crowd.binHit.get(room.id) ?? -99);
+    const shake = since < 0.25 ? (Math.floor(since * 40) % 2 ? 1 : -1) : 0;
+    const bt = bin.top;
+    if (since < 6) {
+      ctx.fillStyle = '#f4f1e6';
+      ctx.fillRect(bin.x - 6 + shake, bt - 5, 5, 4); ctx.fillRect(bin.x + 1 + shake, bt - 6, 5, 5);
+      ctx.fillStyle = '#cfcab8'; ctx.fillRect(bin.x - 3 + shake, bt - 3, 4, 2);
+    }
+    ctx.fillStyle = '#4a4a52'; ctx.fillRect(bin.x - 8 + shake, bt, 16, 20);
+    ctx.fillStyle = '#3a3a42'; ctx.fillRect(bin.x - 5 + shake, bt + 3, 2, 14); ctx.fillRect(bin.x - 1 + shake, bt + 3, 2, 14); ctx.fillRect(bin.x + 3 + shake, bt + 3, 2, 14);
+    ctx.fillStyle = '#6a6a76'; ctx.fillRect(bin.x - 10 + shake, bt - 2, 20, 3);
     if (coffee && !coffee.moving) {
       ctx.font = font(12);
       for (let k = 0; k < 3; k++) {
@@ -244,7 +260,7 @@ export function createWorld({ cell = 8, bg = 'slow', seed = 7 } = {}) {
     const door = doorPosition(room);
     ctx.fillStyle = '#2c2c2c'; ctx.fillRect(door.x - 16, ROOM_BOTTOM - 2, 32, 5);
     for (let s = 0; s < room.capacity; s++) drawDesk(ctx, room, s, crowd, time);
-    ctx.drawImage(loungeArt(room.w), room.x, LOUNGE_TOP);
+    ctx.drawImage(loungeArt(room.w), room.x, LOUNGE_TOP, room.w, LOUNGE_H);
     drawLoungeLive(ctx, room, crowd, time);
 
     const inRoom = [...crowd.entities.values()].filter((e) => e.roomId === room.id && !e.leaving);
@@ -256,8 +272,18 @@ export function createWorld({ cell = 8, bg = 'slow', seed = 7 } = {}) {
       parts.push({ t: `↓${fmtTokens(sum.down)}`, f: font(12), c: TOKEN_COLOR.down });
       parts.push({ t: `◇${fmtTokens(sum.cache)}`, f: font(12), c: TOKEN_COLOR.cache });
     }
-    let w = 10;
-    for (const p of parts) { ctx.font = p.f; p.w = ctx.measureText(p.t).width; w += p.w + 8; }
+    // la cabecera tiene que caber en la sala: primero se quitan los tokens (de la lectura de cache hacia atras),
+    // y si aun asi no cabe, el nombre se recorta con puntos suspensivos
+    const fit = room.w - 22;
+    const measure = () => {
+      let sum = 10;
+      for (const p of parts) { ctx.font = p.f; p.w = ctx.measureText(p.t).width; sum += p.w + 8; }
+      return sum;
+    };
+    let w = measure();
+    while (w > fit && parts.length > 2) { parts.pop(); w = measure(); }
+    const name = parts[0];
+    while (w > fit && name.t.length > 1) { name.t = `${name.t.slice(0, -2)}…`; w = measure(); }
     ctx.fillStyle = BG_COLOR;
     ctx.fillRect(room.x + 14, room.y - 7, w, 22);
     ctx.textBaseline = 'middle';

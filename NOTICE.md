@@ -1,33 +1,38 @@
-# Avisos de terceros
+# Notices
 
-## Fuente tipográfica
+herdverse
+Copyright 2026 felipevicens
 
-`web/fonts/DejaVuSansMono-subset.woff` es una versión recortada de **DejaVu Sans Mono**
-(Bitstream Vera / DejaVu), que se redistribuye bajo su licencia libre. El texto completo está en
-`web/fonts/LICENSE-DejaVu.txt`.
+Licensed under the Apache License, Version 2.0 (see `LICENSE`).
 
-## Arte de las criaturas
+## Typeface
 
-Los sprites de `web/sprites/` se generaron con [Pixellab](https://www.pixellab.ai/) y se retocaron a
-mano. Se revisaron sus [términos de servicio](https://pixellab.ai/termsofservice) (última actualización
-2026-10-30) y la licencia a la que remiten, [CreativeML Open RAIL-M](https://github.com/CompVis/stable-diffusion/blob/main/LICENSE),
-el 2026-12-04:
+`web/fonts/DejaVuSansMono-subset.woff` is a trimmed version of **DejaVu Sans Mono** (Bitstream Vera /
+DejaVu), redistributed under its own free license. The full text is in `web/fonts/LICENSE-DejaVu.txt`.
 
-- Quien crea el contenido conserva la titularidad y puede usarlo, modificarlo y distribuirlo con cualquier
-  fin, también comercial.
-- Con una excepción: no se pueden usar para entrenar otros modelos sin permiso por escrito de Pixellab.
-- La licencia Open RAIL-M dice que el licenciante no reclama derechos sobre el resultado generado; quien lo
-  genera responde de su uso. Sus restricciones de uso (usos ilegales, dañinos o discriminatorios) se refieren
-  al uso del modelo, y no afectan a unas criaturas de píxeles dentro de una herramienta local.
+## Creature art
 
-Por eso los sprites se distribuyen con este proyecto bajo la licencia MIT, **con esa excepción heredada**:
-no los uses para entrenar modelos de IA. Esto es un resumen de buena fe, no asesoría legal; si reutilizas el
-arte fuera de este proyecto, relee los términos vigentes.
+The sprites in `web/sprites/` were generated with [Pixellab](https://www.pixellab.ai/) and touched up by
+hand. Its [terms of service](https://pixellab.ai/termsofservice) (last updated 2026-10-30) and the license
+they point to, [CreativeML Open RAIL-M](https://github.com/CompVis/stable-diffusion/blob/main/LICENSE),
+were reviewed on 2026-12-04:
 
-Los accesorios (`web/accessories.js`) están dibujados píxel a píxel por código y se distribuyen bajo
-la licencia MIT del proyecto.
+- Whoever creates the content keeps ownership and may use, modify and distribute it for any purpose,
+  including commercial ones.
+- With one exception: it cannot be used to train other models without Pixellab's written permission.
+- The Open RAIL-M license says the licensor claims no rights over the generated output; whoever generates it
+  is responsible for its use. Its use restrictions (illegal, harmful or discriminatory uses) refer to the use
+  of the model, and do not affect a few pixel creatures inside a local tool.
 
-## Marcas
+That is why the sprites are distributed with this project under the Apache License 2.0, **with that inherited
+exception**: do not use them to train AI models. The restriction comes from the art's origin, not from this
+project. This is a good-faith summary, not legal advice; if you reuse the art outside this project, reread the
+current terms.
 
-herdr, Claude, Codex, Gemini y OpenCode son nombres de sus respectivos propietarios. Este proyecto
-no está afiliado a ninguno de ellos. Las criaturas son personajes originales, no logotipos.
+The accessories (`web/accessories.js`) and the logo (`assets/logo/`) are drawn pixel by pixel in code and are
+distributed under the project's Apache License 2.0.
+
+## Trademarks
+
+herdr, Claude, Codex, Gemini and OpenCode are names of their respective owners. This project is not
+affiliated with any of them. The creatures are original characters, not logos.

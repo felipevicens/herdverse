@@ -23,7 +23,7 @@ test('cada mensaje cuenta una sola vez aunque aparezca repetido por bloque', asy
   // el mismo id tres veces (como hace Claude con cada bloque) y la salida creciendo
   fs.writeFileSync(main, [msg('m1', [2, 10, 100, 50]), msg('m1', [2, 10, 100, 50]), msg('m1', [2, 40, 100, 50]), msg('m2', [1, 5, 200, 0]), '{"type":"user"}'].join('\n') + '\n');
   const t = await createTranscriptSource({ home: h }).read(agent);
-  assert.deepEqual(t, { up: 3, down: 45, cache: 300, cacheWrite: 50, context: { used: 201, model: null, window: null } });
+  assert.deepEqual(t, { up: 3, down: 45, cache: 300, cacheWrite: 50, context: { used: 201, model: null, compactions: 0, window: null } });
 });
 
 test('suma los subagentes y lee solo lo nuevo, tambien con una linea a medias', async () => {
@@ -32,15 +32,15 @@ test('suma los subagentes y lee solo lo nuevo, tambien con una linea a medias', 
   fs.mkdirSync(sub, { recursive: true });
   fs.writeFileSync(path.join(sub, 'agent-a.jsonl'), `${msg('s1', [10, 10, 10, 10])}\n`);
   const src = createTranscriptSource({ home: h });
-  assert.deepEqual(await src.read(agent), { up: 11, down: 11, cache: 11, cacheWrite: 11, context: { used: 3, model: null, window: null } }, 'el contexto es el de la transcripcion principal, no el de los subagentes');
+  assert.deepEqual(await src.read(agent), { up: 11, down: 11, cache: 11, cacheWrite: 11, context: { used: 3, model: null, compactions: 0, window: null } }, 'el contexto es el de la transcripcion principal, no el de los subagentes');
   // una linea escrita a medias no se cuenta hasta que se completa
   const linea = msg('m2', [5, 5, 5, 5]);
   fs.appendFileSync(main, linea.slice(0, 30));
   assert.equal((await src.read(agent)).up, 11);
   fs.appendFileSync(main, `${linea.slice(30)}\n`);
-  assert.deepEqual(await src.read(agent), { up: 16, down: 16, cache: 16, cacheWrite: 16, context: { used: 15, model: null, window: null } });
+  assert.deepEqual(await src.read(agent), { up: 16, down: 16, cache: 16, cacheWrite: 16, context: { used: 15, model: null, compactions: 0, window: null } });
   // sin cambios en disco devuelve el mismo total
-  assert.deepEqual(await src.read(agent), { up: 16, down: 16, cache: 16, cacheWrite: 16, context: { used: 15, model: null, window: null } });
+  assert.deepEqual(await src.read(agent), { up: 16, down: 16, cache: 16, cacheWrite: 16, context: { used: 15, model: null, compactions: 0, window: null } });
 });
 
 test('un archivo rehecho (mas corto) se vuelve a leer entero', async () => {
@@ -108,7 +108,7 @@ test('el contexto es lo enviado en la ultima respuesta y el limite sale del auto
   const withModel = (id, u, model) => JSON.stringify({ type: 'assistant', message: { id, model, content: [], usage: { input_tokens: u[0], output_tokens: u[1], cache_read_input_tokens: u[2], cache_creation_input_tokens: u[3] } } });
   fs.writeFileSync(main, [withModel('a', [4, 9, 100_000, 2000], 'claude-sonnet-5-5'), withModel('b', [4, 9, 161_000, 300], 'claude-sonnet-5-5')].join('\n') + '\n');
   const read = (opts, cwd) => createTranscriptSource({ home: h, ...opts }).read({ ...agent, cwd }).then((t) => t.context);
-  assert.deepEqual(await read({}), { used: 161_304, model: 'claude-sonnet-5-5', window: null }, 'sin ajuste ni configuracion no se inventa un limite');
+  assert.deepEqual(await read({}), { used: 161_304, model: 'claude-sonnet-5-5', compactions: 0, window: null }, 'sin ajuste ni configuracion no se inventa un limite');
   fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ autoCompactWindow: 600000 }));
   assert.equal((await read({})).window, 600_000, 'autoCompactWindow del usuario');
@@ -123,4 +123,20 @@ test('el contexto es lo enviado en la ultima respuesta y el limite sale del auto
   assert.equal((await read({ windows: { 'claude-sonnet-5-5': 1_000_000 } }, proj)).window, 1_000_000, 'contextWindow[modelo] de herdverse manda');
   fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ autoCompactWindow: 'mucho' }));
   assert.equal((await read({ windows: { default: 200_000 } })).window, 200_000, 'default de herdverse si no hay ajuste valido');
+});
+
+test('cualquier bajada del contexto se cuenta como compact', async () => {
+  const { h, main: file } = home();
+  const line = (id, n) => `${JSON.stringify({ type: 'assistant', message: { id, model: 'm', usage: { input_tokens: n, output_tokens: 1 } } })}\n`;
+  const src = createTranscriptSource({ home: h });
+  fs.writeFileSync(file, line('a', 30_000) + line('b', 90_000));
+  assert.equal((await src.read(agent)).context.compactions, 0);
+  fs.appendFileSync(file, line('c', 12_000));
+  assert.equal((await src.read(agent)).context.compactions, 1, 'de 90k a 12k es un compact');
+  fs.appendFileSync(file, line('d', 15_000) + line('e', 18_000));
+  assert.equal((await src.read(agent)).context.compactions, 1, 'crecer despues no cuenta');
+  fs.appendFileSync(file, line('f', 5_000) + line('g', 5_000));
+  assert.equal((await src.read(agent)).context.compactions, 2, 'la caida cuenta aunque el contexto sea pequeno');
+  fs.appendFileSync(file, line('h', 5_000));
+  assert.equal((await src.read(agent)).context.compactions, 2, 'mismo valor no es bajada');
 });

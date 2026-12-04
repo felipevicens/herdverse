@@ -18,8 +18,11 @@ export const roomWidth = (n) => Math.min(MAX_ROOM_W, Math.floor((W - 2 * MARGIN 
 export const columnsFor = (w) => Math.max(1, Math.floor((w + 5) / DESK_PITCH));
 
 // workspaces: [{id, label}], agentsByWs: Map(workspaceId -> agentes)
-export function buildLayout(workspaces, agentsByWs) {
-  const shown = workspaces.slice(0, MAX_ROOMS);
+// page: de MAX_ROOMS en MAX_ROOMS workspaces; si la pagina no existe (ya no hay tantas), se queda en la ultima
+export function buildLayout(workspaces, agentsByWs, page = 0) {
+  const pages = Math.max(1, Math.ceil(workspaces.length / MAX_ROOMS));
+  const current = Math.min(pages - 1, Math.max(0, Math.trunc(page) || 0));
+  const shown = workspaces.slice(current * MAX_ROOMS, (current + 1) * MAX_ROOMS);
   const n = Math.max(1, shown.length);
   const w = roomWidth(n);
   const cols = columnsFor(w);
@@ -44,6 +47,8 @@ export function buildLayout(workspaces, agentsByWs) {
     rooms,
     roomsById: new Map(rooms.map((r) => [r.id, r])),
     hidden: workspaces.length - shown.length,
+    page: current,
+    pages,
     cols,
     rows,
     w,
@@ -75,6 +80,13 @@ export function poiSpots(room) {
     { id: 'arcade', act: 'play', dir: 'up', x: room.x + room.w - 117, y: LOUNGE_TOP + 63 },
     { id: 'coffee', act: 'coffee', dir: 'up', x: room.x + room.w - 67, y: LOUNGE_TOP + 63 },
   ];
+}
+
+// Papelera del lounge, entre el sofa y la recreativa: `x` es su centro, `top` su borde de arriba (donde caen los
+// papeles) y `standX`,`y` el sitio de quien los tira, a su izquierda para que no la tape.
+export function binSpot(room) {
+  const x = room.x + Math.round((122 + room.w - 130) / 2);
+  return { x, y: LOUNGE_TOP + 66, top: LOUNGE_TOP + 34, standX: x - 26 };
 }
 
 export function rugBounds(room) {

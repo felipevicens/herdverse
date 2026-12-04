@@ -17,12 +17,19 @@ export function drawHud(ctx, view, crowd) {
   const tags = [];
   if (view?.source === 'demo') tags.push(t('hud.demo'));
   if (view?.anonymized) tags.push(t('hud.anon'));
-  if (crowd.hiddenAgents > 0) tags.push(t('hud.hidden', { n: crowd.hiddenAgents }));
+  const pages = crowd.layout.pages;
+  const urgent = crowd.hiddenBlocked > 0;
+  if (crowd.hiddenAgents > 0) tags.push(t(urgent ? 'hud.hidden.blocked' : 'hud.hidden', { n: crowd.hiddenAgents, b: crowd.hiddenBlocked }));
+  // paginador: ‹ 1/2 ›  (con el raton o con las flechas del teclado)
+  const pageLabel = pages > 1 ? `${crowd.layout.page + 1}/${pages}` : null;
 
   let end = 62 + ctx.measureText(title).width + 24;
   for (const g of segs) end += ctx.measureText(g.t).width + 18;
   ctx.font = font(12);
   for (const t of tags) end += ctx.measureText(t).width + 26;
+  const PW = 24;
+  const labelW = pageLabel ? ctx.measureText(pageLabel).width + 16 : 0;
+  if (pageLabel) end += PW * 2 + labelW + 12;
   const boxW = Math.ceil(end - 18 + 20 - 24);
 
   ctx.fillStyle = 'rgba(0,0,0,0.8)';
@@ -40,14 +47,25 @@ export function drawHud(ctx, view, crowd) {
   ctx.font = font(12);
   for (const t of tags) {
     const w = ctx.measureText(t).width + 14;
-    ctx.strokeStyle = '#555'; ctx.strokeRect(x + 0.5, 35.5, w, 22);
-    ctx.fillStyle = '#b0b0b0'; ctx.fillText(t, x + 7, 47);
+    const hot = urgent && t === tags[tags.length - 1] && crowd.hiddenAgents > 0;
+    ctx.strokeStyle = hot ? '#ff6b6b' : '#555'; ctx.strokeRect(x + 0.5, 35.5, w, 22);
+    ctx.fillStyle = hot ? '#ff6b6b' : '#b0b0b0'; ctx.fillText(t, x + 7, 47);
     x += w + 12;
+  }
+  crowd.pagerHit = null;
+  if (pageLabel) {
+    const pill = (px, w, label, color) => {
+      ctx.strokeStyle = '#555'; ctx.strokeRect(px + 0.5, 35.5, w, 22);
+      ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.fillText(label, px + w / 2 + 0.5, 47); ctx.textAlign = 'left';
+    };
+    const col = urgent ? '#ff6b6b' : '#b0b0b0';
+    pill(x, PW, '‹', col); pill(x + PW + 4, labelW, pageLabel, col); pill(x + PW + labelW + 8, PW, '›', col);
+    crowd.pagerHit = { prev: { x, y: 35, w: PW + 1, h: 23 }, next: { x: x + PW + labelW + 8, y: 35, w: PW + 1, h: 23 } };
   }
   ctx.textBaseline = 'top';
   ctx.font = font(12);
   ctx.fillStyle = '#6a6a6a';
-  ctx.fillText(t('hud.hint'), 24, H - 22);
+  ctx.fillText(t(pages > 1 ? 'hud.hint.pages' : 'hud.hint'), 24, H - 22);
 }
 
 const OVERLAY = {

@@ -8,6 +8,7 @@ import { ActionError, createActions, isTrustPrompt, parseChoices, parseMode, par
 const fx = (n) => fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
 const BASH = fx('bash-permission.txt');
 const TRUST = fx('trust-prompt.txt');
+const TRUST_CODEX = fx('trust-prompt-codex.txt');
 
 test('parseOptions lee las opciones reales de un permiso de bash', () => {
   const opts = parseOptions(BASH);
@@ -263,6 +264,7 @@ function fake({ agent = 'claude', status = 'idle', seq = 4, screen, cycle = ['ma
         const sel = (i) => (s.sel === i ? '❯' : ' ');
         return { type: 'pane_read', read: { text: ` Accessing workspace:\n\n /tmp/proyecto\n\n Quick safety check\n\n ${sel(0)} No, exit\n   ${s.sel === 1 ? '\b' : ''}Yes, I trust this folder\n\n Enter to confirm · Esc to cancel`.replace('   \bYes', ' ❯ Yes').replace(' ❯ No, exit', s.sel === 0 ? ' ❯ No, exit' : '   No, exit') } };
       }
+      if (s.screen === 'trust-codex') return { type: 'pane_read', read: { text: TRUST_CODEX.replace('› 1. Trust', s.sel === 0 ? '› 1. Trust' : '  1. Trust').replace('  2. Back', s.sel === 1 ? '› 2. Back' : '  2. Back').replace('/home/<usuario>/repo/proyecto', '/tmp/proyecto') } };
       if (s.screen === 'form') return { type: 'pane_read', read: { text: formScreen(s.sel) } };
       return { type: 'pane_read', read: { text: withFooter(s.mode) } };
     }
@@ -856,4 +858,33 @@ test('context: sin permiso, ocupado, bloqueado u otro agente no escribe nada', a
     await assert.rejects(f.actions.context({ pane_id: 'w1:p1' }), (e) => e.status === status);
     assert.equal(f.calls.filter(([m]) => m === 'agent.prompt').length, 0);
   }
+});
+
+test('parseTrust lee tambien el aviso de Codex (opciones numeradas) y no lo confunde con el de Claude', () => {
+  const c = parseTrust(TRUST_CODEX, 'codex');
+  assert.deepEqual(c.options, [{ label: 'Trust and continue', selected: true }, { label: 'Back to Agent Command Center', selected: false }]);
+  assert.equal(c.folder, '/home/<usuario>/repo/proyecto');
+  assert.equal(c.accept, 'Trust and continue');
+  assert.equal(parseTrust(TRUST_CODEX, 'claude'), null, 'cada agente con su texto');
+  assert.equal(parseTrust(TRUST, 'codex'), null);
+  assert.equal(parseTrust(TRUST_CODEX, 'gemini'), null, 'solo Claude y Codex');
+  assert.equal(parseTrust(TRUST_CODEX.replace('Trust and continue', 'Confiar'), 'codex'), null);
+});
+
+test('trust de Codex: la opcion de confiar ya esta marcada, solo pulsa Enter, y la carpeta tiene que coincidir', async () => {
+  const f = fake({ agent: 'codex', status: 'blocked', seq: 4, screen: 'trust-codex' });
+  const q = await f.actions.question('w1:p1');
+  assert.equal(q.trust, true);
+  assert.equal(q.trustable, true);
+  assert.equal(q.answerable, false);
+  assert.deepEqual(await f.actions.trust({ pane_id: 'w1:p1', seq: 4, folder: '/tmp/proyecto' }), { ok: true, folder: '/tmp/proyecto' });
+  assert.deepEqual(keysOf(f.calls), ['enter']);
+  const g = fake({ agent: 'codex', status: 'blocked', seq: 4, screen: 'trust-codex' });
+  await assert.rejects(g.actions.trust({ pane_id: 'w1:p1', seq: 4, folder: '/otra' }), (e) => e.code === 'folder_mismatch');
+  assert.equal(keysOf(g.calls).length, 0);
+  // si la seleccion estuviera en "Back", baja... y sube hasta "Trust and continue" antes del Enter
+  const h = fake({ agent: 'codex', status: 'blocked', seq: 4, screen: 'trust-codex' });
+  h.s.sel = 1;
+  await h.actions.trust({ pane_id: 'w1:p1', seq: 4, folder: '/tmp/proyecto' });
+  assert.deepEqual(keysOf(h.calls), ['up', 'enter']);
 });

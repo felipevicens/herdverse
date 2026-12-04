@@ -252,7 +252,8 @@ export function createPanel({ token, getAgent, getCaps }) {
     choicesBox.hidden = !choices?.length;
     for (const b of choicesBox.children) b.disabled = busy;
     yes.hidden = no.hidden = !claudeBlocked || Boolean(question?.trust) || Boolean(choices?.length);
-    trustBtn.hidden = !(claudeBlocked && question?.trustable && question?.folder);
+    const trustBlocked = visibleLive && caps.actions && a?.status === 'blocked' && ['claude', 'codex'].includes(a.kind);
+    trustBtn.hidden = !(trustBlocked && question?.trustable && question?.folder);
     trustBtn.disabled = busy;
     // el modo solo se ve (y se cambia) en la vista de terminal en vivo, con el agente libre
     const showModes = visibleLive && caps.mode && ['claude', 'agy', 'codex'].includes(a?.kind) && curMode !== null;
@@ -335,7 +336,7 @@ export function createPanel({ token, getAgent, getCaps }) {
     paintButtons(getAgent(id));
     // si esta bloqueado y no se puede contestar desde aqui, se explica por que (en vez de dejar los botones apagados sin mas)
     const cur = getAgent(id);
-    if (question && cur?.status === 'blocked' && cur.kind === 'claude' && !question.answerable && !question.choices?.length && Date.now() > msgUntil) {
+    if (question && cur?.status === 'blocked' && (cur.kind === 'claude' || (cur.kind === 'codex' && question.trust)) && !question.answerable && !question.choices?.length && Date.now() > msgUntil) {
       say(t(question.trust ? (question.trustable ? 'panel.msg.trustHere' : 'panel.msg.trustPane') : 'panel.msg.unknownQuestion'), true);
       msgUntil = 0;
     }
@@ -459,7 +460,7 @@ export function createPanel({ token, getAgent, getCaps }) {
   trustBtn.addEventListener('click', () => {
     if (!question?.trustable || !question.folder) return;
     const safeFolder = String(question.folder).replace(/[\p{Cc}\p{Cf}]/gu, '');
-    if (!safeFolder || !window.confirm(t('panel.confirm.trust', { folder: safeFolder }))) return;
+    if (!safeFolder || !window.confirm(t('panel.confirm.trust', { folder: safeFolder, agent: ({ claude: 'Claude', codex: 'Codex' })[getAgent(current)?.kind] ?? '' }))) return;
     act('/actions/trust', { pane_id: current, seq: question.seq, folder: question.folder }, (r) => t('panel.msg.trusted', { folder: r.folder || '' }));
   });
   for (const b of modeBtns) {

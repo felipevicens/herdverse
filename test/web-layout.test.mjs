@@ -123,3 +123,17 @@ test('SlotBook: si baja la capacidad, los puestos fuera de rango se reasignan', 
   const m = book.assign('w1', ['a', 'b', 'c', 'd'], 2);
   assert.deepEqual([m.get('a'), m.get('b'), m.get('c'), m.get('d')], [0, 1, null, null]);
 });
+
+test('las salas se reparten en paginas de MAX_ROOMS y la pagina se acota', () => {
+  const list = ws(6);
+  const a = agents([1, 1, 1, 1, 1, 1]);
+  const p0 = buildLayout(list, a, 0);
+  assert.deepEqual([p0.page, p0.pages, p0.rooms.map((r) => r.id)], [0, 2, ['w1', 'w2', 'w3', 'w4']]);
+  const p1 = buildLayout(list, a, 1);
+  assert.deepEqual([p1.page, p1.pages, p1.rooms.map((r) => r.id), p1.hidden], [1, 2, ['w5', 'w6'], 4]);
+  assert.equal(buildLayout(list, a, 9).page, 1, 'una pagina que no existe se queda en la ultima');
+  assert.equal(buildLayout(list, a, -3).page, 0);
+  assert.equal(buildLayout(list, a, NaN).page, 0);
+  assert.equal(buildLayout(ws(4), agents([1, 1, 1, 1])).pages, 1, 'con 4 salas no hay paginador');
+  assert.equal(buildLayout([], new Map()).pages, 1);
+});

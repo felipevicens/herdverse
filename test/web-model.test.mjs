@@ -78,7 +78,7 @@ test('seguridad: kindColor y createWorld resisten claves de prototipo y ?cell=0.
       width: 0, height: 0,
       getContext: () => ({
         font: '', textBaseline: '', fillStyle: '',
-        fillRect: () => {}, drawImage: () => {},
+        fillRect: () => {}, drawImage: () => {}, scale: () => {},
         fillText: () => { if (++fills > 50_000) throw new Error('infinite loop'); },
       }),
     }),

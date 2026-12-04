@@ -62,7 +62,8 @@ function phaseOf(id) {
 
 function poseOf(e, time) {
   let dir = e.dir; let frame = 1; let yoff = 0; let pose = 'idle';
-  if (e.moving) { frame = [0, 1, 2, 1][Math.floor(e.walk * 8) % 4]; pose = 'walk'; }
+  if (e.compact && !e.moving) { dir = 'right'; yoff = Math.floor(time * 9) % 2 ? -3 : 0; }
+  else if (e.moving) { frame = [0, 1, 2, 1][Math.floor(e.walk * 8) % 4]; pose = 'walk'; }
   else if (e.status === 'working') { dir = 'up'; yoff = Math.floor(time * 6) % 2; pose = 'type'; }
   else if (e.status === 'blocked') { dir = 'down'; frame = Math.floor(time * 2.5) % 2 ? 0 : 2; pose = 'wave'; }
   else if (e.status === 'done') { dir = 'down'; yoff = e.stateT < 2 ? -Math.abs(Math.sin(time * 6)) * 8 : 0; pose = 'cheer'; }
@@ -147,7 +148,7 @@ export function drawCrowd(ctx, crowd, time, hoverId = null) {
   for (const e of crowd.sorted()) drawAgent(ctx, e, time, e.id === hoverId);
   for (const p of crowd.particles) {
     ctx.fillStyle = p.c; ctx.globalAlpha = Math.min(1, p.life);
-    ctx.fillRect(Math.round(p.x), Math.round(p.y), 5, 5);
+    ctx.fillRect(Math.round(p.x), Math.round(p.y), p.s ?? 5, p.s ?? 5);
   }
   ctx.globalAlpha = 1;
 }

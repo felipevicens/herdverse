@@ -39,9 +39,9 @@ test('los idiomas se reconocen por su codigo, region o variable de entorno', () 
 test('t cambia con el idioma, rellena variables y cae al ingles o a la clave', () => {
   try {
     setLang('en');
-    assert.equal(t('hud.hidden', { n: 3 }), '+3 in hidden rooms');
+    assert.equal(t('hud.hidden', { n: 3 }), '+3 on other pages');
     setLang('es');
-    assert.equal(t('hud.hidden', { n: 3 }), '+3 en salas ocultas');
+    assert.equal(t('hud.hidden', { n: 3 }), '+3 en otras páginas');
     assert.equal(t('no.existe'), 'no.existe');
     assert.equal(t('panel.option.tip', { n: 2 }), 'Envía la opción 2: {label}', 'una variable que falta se queda tal cual');
     assert.equal(getLang(), 'es');

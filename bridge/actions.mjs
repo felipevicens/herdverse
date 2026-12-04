@@ -150,33 +150,41 @@ export function parseMode(text, agent = null) {
   return null;
 }
 
-// El aviso de confianza no lleva numeros: se elige con las flechas y Enter. Solo se reconoce en ingles,
-// anclado al pie del viewport, con su cabecera "Accessing workspace" y carpeta no vacia.
-const TRUST_LABELS = ['No, exit', 'Yes, I trust this folder'];
-export function parseTrust(text) {
+// El aviso de confianza se elige con las flechas y Enter. Solo se reconoce en ingles, anclado al pie del viewport,
+// con la cabecera de su agente y una carpeta no vacia. Cada agente tiene su texto: Claude lo trae sin numeros;
+// Codex ("Folder access", opciones "1. Trust and continue" y "2. Back to Agent Command Center") las numera.
+const TRUST_PROFILES = {
+  claude: { labels: ['No, exit', 'Yes, I trust this folder'], accept: 1, footer: /Enter to confirm/i, header: /Accessing workspace/i, numbered: false },
+  codex: { labels: ['Trust and continue', 'Back to Agent Command Center'], accept: 0, footer: /enter continue/i, header: /^\s*Folder access\s*$/i, numbered: true },
+};
+export const TRUST_AGENTS = Object.keys(TRUST_PROFILES);
+export function parseTrust(text, agent = 'claude') {
+  const prof = Object.hasOwn(TRUST_PROFILES, agent) ? TRUST_PROFILES[agent] : null;
+  if (!prof) return null;
   const lines = String(text ?? '').split('\n');
-  const footer = tailFooterIndex(lines, /Enter to confirm/i, 3);
+  const footer = tailFooterIndex(lines, prof.footer, 3);
   if (footer < 0) return null;
   const options = [];
   let optStart = footer;
-  for (let i = footer - 1; i >= Math.max(0, footer - 8) && options.length < TRUST_LABELS.length; i--) {
+  for (let i = footer - 1; i >= Math.max(0, footer - 8) && options.length < prof.labels.length; i--) {
     if (!lines[i].trim()) continue;
-    const m = /^\s*([❯>›])?\s*(.+?)\s*$/.exec(lines[i]);
-    if (!m || !TRUST_LABELS.includes(m[2])) break;
+    const m = /^\s*([❯>›])?\s*(?:\d+\.\s*)?(.+?)\s*$/.exec(lines[i]);
+    if (!m || !prof.labels.includes(m[2])) break;
+    if (prof.numbered !== /^\s*[❯>›]?\s*\d+\./.test(lines[i])) break;
     options.unshift({ label: m[2], selected: Boolean(m[1]) });
     optStart = i;
   }
-  if (options.length !== TRUST_LABELS.length || options.filter((o) => o.selected).length !== 1) return null;
-  if (options.some((o, i) => o.label !== TRUST_LABELS[i])) return null;
+  if (options.length !== prof.labels.length || options.filter((o) => o.selected).length !== 1) return null;
+  if (options.some((o, i) => o.label !== prof.labels[i])) return null;
   const headerStart = Math.max(0, optStart - 15);
   let at = -1;
   for (let i = optStart - 1; i >= headerStart; i--) {
-    if (/Accessing workspace/i.test(lines[i])) { at = i; break; }
+    if (prof.header.test(lines[i])) { at = i; break; }
   }
   if (at < 0) return null;
   const folder = (lines.slice(at + 1, optStart).find((l) => l.trim()) ?? '').trim().slice(0, 300);
   if (!folder) return null;
-  return { options, folder };
+  return { options, folder, accept: prof.labels[prof.accept] };
 }
 
 export function isTrustPrompt(text) {
@@ -379,12 +387,12 @@ export function createActions({ request, state, allowRead = false, allowActions 
       const a = await info(paneId);
       const text = await visible(paneId, 'visible', 80);
       const options = parseOptions(text);
-      const trustInfo = parseTrust(text);
+      const trustInfo = parseTrust(text, a.agent);
       const trust = Boolean(trustInfo) || isTrustPrompt(text);
       const answerable = a.agent === 'claude' && a.agent_status === 'blocked' && !trust
         && pickChoice(options, 'yes') && pickChoice(options, 'no');
       const form = a.agent === 'claude' && a.agent_status === 'blocked' && !trust ? parseChoices(text) : null;
-      return { pane_id: paneId, seq: a.state_change_seq ?? 0, agent: a.agent, status: a.agent_status, answerable: Boolean(answerable), choices: form ? form.options.filter((o) => o.offered).map((o) => ({ n: o.n, label: o.label })) : null, ask: form?.question ?? null, trust, folder: trustInfo?.folder ?? null, trustable: Boolean(trustInfo) && a.agent === 'claude' && a.agent_status === 'blocked', options, text };
+      return { pane_id: paneId, seq: a.state_change_seq ?? 0, agent: a.agent, status: a.agent_status, answerable: Boolean(answerable), choices: form ? form.options.filter((o) => o.offered).map((o) => ({ n: o.n, label: o.label })) : null, ask: form?.question ?? null, trust, folder: trustInfo?.folder ?? null, trustable: Boolean(trustInfo) && TRUST_AGENTS.includes(a.agent) && a.agent_status === 'blocked', options, text };
     },
 
     async answer({ pane_id: paneId, seq, choice } = {}) {
@@ -519,10 +527,10 @@ export function createActions({ request, state, allowRead = false, allowActions 
         if (consumedSeq.get(paneId) === seq) throw new ActionError(409, 'stale', 'that question was already answered');
         const stale = (a) => a.agent_status !== 'blocked' || a.state_change_seq !== seq;
         const first = await info(paneId);
-        if (first.agent !== 'claude') throw new ActionError(422, 'not_claude', 'only Claude can be answered from the viewer');
+        if (!TRUST_AGENTS.includes(first.agent)) throw new ActionError(422, 'not_claude', 'only Claude and Codex trust prompts can be answered from the viewer');
         if (stale(first)) throw new ActionError(409, 'stale', 'the agent is no longer on that question');
         if (typeof folder !== 'string' || !folder.trim()) throw new ActionError(400, 'bad_folder', 'folder confirmation is required');
-        const before = parseTrust(await visible(paneId, 'visible', 80));
+        const before = parseTrust(await visible(paneId, 'visible', 80), first.agent);
         if (!before) throw new ActionError(422, 'no_trust_prompt', 'the trust prompt is not recognized; answer it in the herdr pane');
         if (before.folder !== folder.trim()) throw new ActionError(409, 'folder_mismatch', 'the prompt folder does not match the confirmed folder');
         if (typeof first.cwd === 'string' && first.cwd.trim()) {
@@ -532,13 +540,13 @@ export function createActions({ request, state, allowRead = false, allowActions 
           ]);
           if (cwdReal !== promptReal) throw new ActionError(409, 'folder_mismatch', 'the prompt folder does not match the agent workspace');
         }
-        const target = before.options.findIndex((o) => o.label === TRUST_LABELS[1]);
+        const target = before.options.findIndex((o) => o.label === before.accept);
         const from = before.options.findIndex((o) => o.selected);
         if (from !== target) {
           const keys = Array.from({ length: Math.abs(target - from) }, () => (target > from ? 'down' : 'up'));
           await request('agent.send_keys', { target: paneId, keys });
           await sleep(settleMs);
-          const after = parseTrust(await visible(paneId, 'visible', 80));
+          const after = parseTrust(await visible(paneId, 'visible', 80), first.agent);
           if (after?.options.findIndex((o) => o.selected) !== target) throw new ActionError(409, 'selection', 'the option could not be selected; answer it in the herdr pane');
         }
         if (stale(await info(paneId))) throw new ActionError(409, 'stale', 'the agent changed while the screen was being read');

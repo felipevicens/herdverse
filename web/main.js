@@ -12,6 +12,7 @@ import { createLauncher } from './launcher.js';
 import { agentName, setKindColors } from './model.js';
 import { configureSpecies, configureLook } from './accessories.js';
 import { pickLang, setLang, t } from './i18n.js';
+import { Q } from './quality.js';
 
 if (window.top !== window.self) throw new Error('herdverse cannot run inside a frame');
 
@@ -43,6 +44,8 @@ if (token) {
   try { token = sessionStorage.getItem('hv-token'); } catch { /* sin storage */ }
 }
 const canvas = document.getElementById('c');
+canvas.width = Math.ceil(W * Q);
+canvas.height = Math.ceil(H * Q);
 const ctx = canvas.getContext('2d');
 
 // El fondo se pre-renderiza una sola vez con fillText: la fuente tiene que estar cargada antes,
@@ -139,7 +142,20 @@ canvas.addEventListener('mousemove', (ev) => {
   hoverId = crowd.entityAt(mouse.x, mouse.y)?.id ?? null;
   canvas.style.cursor = hoverId && (caps().read || caps().history) ? 'pointer' : 'default';
 });
+const inPill = (r, p) => r && p && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+window.addEventListener('keydown', (ev) => {
+  if (ev.altKey || ev.ctrlKey || ev.metaKey || panel.isOpen()) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) return;
+  if (ev.key === 'ArrowRight' && crowd.turnPage(1)) { hoverId = null; ev.preventDefault(); }
+  else if (ev.key === 'ArrowLeft' && crowd.turnPage(-1)) { hoverId = null; ev.preventDefault(); }
+});
 canvas.addEventListener('click', () => {
+  const hit = crowd.pagerHit;
+  if (mouse && hit && (inPill(hit.prev, mouse) || inPill(hit.next, mouse))) {
+    crowd.turnPage(inPill(hit.next, mouse) ? 1 : -1);
+    hoverId = null;
+    return;
+  }
   // la primera interaccion es el momento de pedir permiso para avisar (los navegadores lo exigen)
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   const e = mouse && crowd.entityAt(mouse.x, mouse.y);
@@ -154,6 +170,7 @@ function frame(now) {
   last = now;
   const time = now / 1000;
   crowd.update(dt);
+  ctx.setTransform(Q, 0, 0, Q, 0, 0);
 
   world.drawBackground(ctx, time);
   for (const room of crowd.layout.rooms) world.drawRoom(ctx, room, crowd, time);

@@ -12,7 +12,7 @@ const SPEC = [
   { name: 'Kay', kind: 'codex', ws: 2, title: 'demo.title.6' },
   { name: 'Margaret', kind: 'claude', ws: 2, title: 'demo.title.7' },
 ];
-const WORKSPACES = ['api-gateway', 'docs-site', 'infra'];
+const WORKSPACES = ['frontend', 'backend', 'security'];
 
 function mulberry32(a) {
   return () => {
@@ -161,6 +161,8 @@ export function startDemo(state, { seed = 7, tickMs = 250, speed = 1 } = {}) {
       }
       a.timer -= (tickMs / 1000) * speed;
       if (a.timer <= 0) {
+        // de vez en cuando un agente que trabaja compacta su contexto y sigue trabajando
+        if (a.status === 'working' && rand() < 0.2) { a.compactions = (a.compactions ?? 0) + 1; a.timer = rr(...duration.working); continue; }
         a.status = next(a);
         a.seq += 1;
         a.timer = rr(...duration[a.status]);
@@ -226,6 +228,6 @@ export function startDemo(state, { seed = 7, tickMs = 250, speed = 1 } = {}) {
   };
   const history = async (view) => demoHistory(agents.find((x) => `demo:p${x.index}` === view.id) ?? { title: view.title, status: 'idle' });
   // misma interfaz que la fuente real (CostSource)
-  const tokens = { read: async (v) => { const a = agents.find((x) => `demo:p${x.index}` === v.id); return a ? { ...a.tok, context: { used: Math.min(590000, 40000 + a.index * 61000 + Math.round(a.tok.down * 1.5)), window: 600000, model: 'demo' } } : null; } };
+  const tokens = { read: async (v) => { const a = agents.find((x) => `demo:p${x.index}` === v.id); return a ? { ...a.tok, context: { used: Math.min(590000, 40000 + a.index * 61000 + Math.round(a.tok.down * 1.5)), window: 600000, model: 'demo', compactions: a.compactions ?? 0 } } : null; } };
   return { ready: Promise.resolve(), stop: () => clearInterval(handle), request, history, tokens };
 }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "A pixel-art world to watch and attend your herdr AI agents (herdr plugin)",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=20"
   },

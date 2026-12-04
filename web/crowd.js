@@ -1,11 +1,15 @@
 // La multitud: una entidad por agente de herdr. Aqui vive la logica (sin DOM): a donde va
 // cada uno segun su estado, entradas y salidas por la puerta, y los puntos del lounge.
 import {
-  SlotBook, buildLayout, deskFeet, doorPosition, poiSpots, rugBounds, overflowSpot,
+  SlotBook, binSpot, buildLayout, deskFeet, doorPosition, poiSpots, rugBounds, overflowSpot,
 } from './layout.js';
 
 const SPEED = 70;
 const ARRIVE = 2;
+const TOSS_TIME = 3.4; // segundos tirando papeles a la papelera
+const TOSS_EVERY = 0.32;
+const PAPER_FLIGHT = 0.62;
+const GRAVITY = 320;
 
 export class Crowd {
   constructor({ rng = Math.random } = {}) {
@@ -14,8 +18,14 @@ export class Crowd {
     this.slots = new SlotBook();
     this.layout = buildLayout([], new Map());
     this.hiddenAgents = 0;
+    this.hiddenBlocked = 0;
+    this.page = 0;
+    this.view = null;
+    this.pagerHit = null;
     this.particles = [];
     this.poiOcc = new Map();
+    this.clock = 0;
+    this.binHit = new Map(); // sala -> instante del ultimo papel que cayo en su papelera
   }
 
   rr(a, b) { return a + this.rng() * (b - a); }
@@ -23,14 +33,30 @@ export class Crowd {
   room(e) { return this.layout.roomsById.get(e.roomId); }
 
   // Recibe la vista que publica el puente ({workspaces, agents, ...}).
+  // Cambia de pagina de salas (con vuelta al principio). Las criaturas de la pagina nueva aparecen ya en su sitio.
+  turnPage(delta) {
+    if (this.layout.pages <= 1) return false;
+    this.page = (this.layout.page + delta + this.layout.pages) % this.layout.pages;
+    if (this.view) this.sync(this.view);
+    return true;
+  }
+
   sync(view) {
+    this.view = view;
     const byWs = new Map();
     for (const a of view.agents) {
       if (!byWs.has(a.workspace_id)) byWs.set(a.workspace_id, []);
       byWs.get(a.workspace_id).push(a);
     }
-    this.layout = buildLayout(view.workspaces, byWs);
-    this.hiddenAgents = view.agents.filter((a) => !this.layout.roomsById.has(a.workspace_id)).length;
+    const before = this.layout.page;
+    this.layout = buildLayout(view.workspaces, byWs, this.page);
+    this.page = this.layout.page;
+    // al cambiar de pagina las criaturas de la anterior se van sin animacion y las nuevas aparecen sentadas
+    const flipped = this.layout.page !== before;
+    if (flipped) { this.entities.clear(); this.poiOcc.clear(); this.slots = new SlotBook(); }
+    const hiddenList = view.agents.filter((a) => !this.layout.roomsById.has(a.workspace_id));
+    this.hiddenAgents = hiddenList.length;
+    this.hiddenBlocked = hiddenList.filter((a) => a.status === 'blocked').length;
 
     const seen = new Set();
     for (const room of this.layout.rooms) {
@@ -42,6 +68,7 @@ export class Crowd {
         let e = this.entities.get(a.id);
         if (!e) {
           e = this.spawn(a, room);
+          if (flipped) this.seat(e, room, slots.get(a.id), overflow);
           this.entities.set(a.id, e);
         } else if (e.roomId !== room.id) {
           this.releasePoi(e);
@@ -58,6 +85,12 @@ export class Crowd {
         e.kind = a.kind;
         e.title = a.title;
         e.tokens = a.tokens ?? null;
+        // un compact (el contador sube): va a la papelera a tirar papeles. La primera lectura solo fija el punto de partida.
+        const n = a.tokens?.context?.compactions;
+        if (Number.isFinite(n)) {
+          if (Number.isFinite(e.compactions) && n > e.compactions && a.status !== 'unknown') this.startCompact(e);
+          e.compactions = n;
+        }
         e.tab_label = a.tab_label;
         e.cwd = a.cwd;
         e.seq = a.seq;
@@ -71,6 +104,13 @@ export class Crowd {
     for (const e of this.entities.values()) {
       if (!seen.has(e.id) && !e.leaving) { e.leaving = true; this.releasePoi(e); }
     }
+  }
+
+  seat(e, room, slot, overflowIndex) {
+    const p = slot != null ? deskFeet(room, slot) : overflowSpot(room, overflowIndex);
+    e.x = p.x; e.y = p.y; e.tx = p.x; e.ty = p.y;
+    e.alpha = 1;
+    e.dir = 'down';
   }
 
   spawn(a, room) {
@@ -97,6 +137,8 @@ export class Crowd {
       stateT: 0,
       still: 0,
       confetti: false,
+      compact: null,
+      compactions: undefined,
       poi: null,
       leaving: false,
       alpha: 0,
@@ -105,6 +147,11 @@ export class Crowd {
       spot: null,
       row: 0,
     };
+  }
+
+  startCompact(e) {
+    this.releasePoi(e);
+    e.compact = { age: 0, t: 0, next: 0 };
   }
 
   releasePoi(e) {
@@ -148,7 +195,9 @@ export class Crowd {
       e.stateT += dt;
       const room = this.room(e);
       let target;
+      if (e.compact && (e.leaving || !room)) e.compact = null;
       if (e.leaving || !room) target = e.door;
+      else if (e.compact) { const bin = binSpot(room); target = { x: bin.standX, y: bin.y }; }
       else if (e.status === 'idle') target = this.wanderTarget(e, room, dt);
       else target = e.slot != null ? deskFeet(room, e.slot) : overflowSpot(room, e.spot ?? 0);
 
@@ -168,6 +217,8 @@ export class Crowd {
         e.still += dt;
       }
 
+      if (e.compact) this.toss(e, room, dt);
+
       if (e.leaving && !e.moving) e.alpha -= dt * 3;
       else e.alpha = Math.min(1, e.alpha + dt * 3);
       if (e.leaving && e.alpha <= 0) {
@@ -186,8 +237,32 @@ export class Crowd {
         }
       }
     }
-    for (const p of this.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 320 * dt; p.life -= dt; }
+    this.clock += dt;
+    for (const p of this.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += GRAVITY * dt; p.life -= dt; }
+    for (const p of this.particles) if (p.paper && p.life <= 0) this.binHit.set(p.room, this.clock);
     this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
+  // Ya junto a la papelera, de espaldas, lanza un papel cada poco hasta acabar (o se rinde si no llega).
+  toss(e, room, dt) {
+    const k = e.compact;
+    k.age += dt;
+    if (!e.moving) {
+      e.dir = 'right';
+      k.t += dt;
+      k.next -= dt;
+      if (k.next <= 0 && k.t < TOSS_TIME) {
+        k.next = TOSS_EVERY;
+        const bin = binSpot(room);
+        const sx = e.x + 10; const sy = e.y - 40;
+        const tx = bin.x + this.rr(-3, 3); const ty = bin.top + 4;
+        this.particles.push({
+          x: sx, y: sy, vx: (tx - sx) / PAPER_FLIGHT, vy: (ty - sy - 0.5 * GRAVITY * PAPER_FLIGHT ** 2) / PAPER_FLIGHT,
+          life: PAPER_FLIGHT, c: '#f4f1e6', s: 7, paper: true, room: room.id,
+        });
+      }
+    }
+    if (k.t >= TOSS_TIME || k.age > 12) e.compact = null;
   }
 
   deskOccupant(roomId, slot) {

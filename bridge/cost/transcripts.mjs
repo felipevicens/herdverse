@@ -65,7 +65,10 @@ function scan(file, st) {
         const id = m.id ?? o.requestId ?? o.uuid;
         if (!id) continue;
         if (st.track) { // transcripcion principal: el contexto es lo que se envio en la ultima respuesta
-          st.last = { used: num(m.usage.input_tokens) + num(m.usage.cache_read_input_tokens) + num(m.usage.cache_creation_input_tokens), model: typeof m.model === 'string' ? m.model.slice(0, 80) : null };
+          const used = num(m.usage.input_tokens) + num(m.usage.cache_read_input_tokens) + num(m.usage.cache_creation_input_tokens);
+          // un compact (o un /clear) se nota porque el contexto baja entre dos respuestas seguidas; si no, solo crece
+          if (st.last && used < st.last.used) st.compactions = (st.compactions ?? 0) + 1;
+          st.last = { used, model: typeof m.model === 'string' ? m.model.slice(0, 80) : null };
         }
         const prev = st.byId.get(id) ?? [0, 0, 0, 0];
         st.byId.set(id, FIELDS.map((f, i) => Math.max(prev[i], num(m.usage[f]))));
@@ -100,9 +103,10 @@ export function createTranscriptSource({ home = os.homedir(), windows = {} } = {
         const last = s.files.get(main)?.last;
         s.totals = { up: t[0], down: t[1], cache: t[2], cacheWrite: t[3] };
         s.last = last?.used ? last : null;
+        s.compactions = s.files.get(main)?.compactions ?? 0;
       }
       // el limite puede cambiar sin que cambie la transcripcion (se edita el ajuste), asi que se calcula en cada lectura
-      return s.last ? { ...s.totals, context: { used: s.last.used, model: s.last.model, window: windowFor(s.last.model, windows, autoCompactWindow({ home, cwd: agent.cwd })) } } : s.totals;
+      return s.last ? { ...s.totals, context: { used: s.last.used, model: s.last.model, compactions: s.compactions, window: windowFor(s.last.model, windows, autoCompactWindow({ home, cwd: agent.cwd })) } } : s.totals;
     },
   };
 }
