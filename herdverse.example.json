@@ -1,0 +1,13 @@
+{
+  "port": 0,
+  "panelLines": 400,
+  "lang": "en",
+  "view": { "scale": 1.6, "bg": "slow", "cell": 8, "seed": 7, "look": "agent" },
+  "species": {
+    "claude":   { "accessory": "scarf",      "eyes": "chevron" },
+    "codex":    { "accessory": "sunglasses", "eyes": "ticks" },
+    "gemini":   { "accessory": "cap",        "color": "#b58cff" },
+    "opencode": { "accessory": "guitar" },
+    "aider":    { "accessory": "wizard",     "eyes": "dots", "color": "#38bdf8" }
+  }
+}

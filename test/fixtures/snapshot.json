@@ -1,0 +1,60 @@
+{
+  "version": "0.9.0",
+  "protocol": 22,
+  "focused_workspace_id": "w1",
+  "focused_tab_id": "w1:t1",
+  "focused_pane_id": "w1:p1",
+  "workspaces": [
+    { "workspace_id": "w2", "label": "docs-site", "number": 2, "agent_status": "blocked", "focused": false, "pane_count": 1, "tab_count": 1, "active_tab_id": "w2:t1" },
+    { "workspace_id": "w1", "label": "api-gateway", "number": 1, "agent_status": "working", "focused": true, "pane_count": 2, "tab_count": 1, "active_tab_id": "w1:t1" }
+  ],
+  "tabs": [
+    { "tab_id": "w2:t1", "workspace_id": "w2", "label": "docs", "number": 1, "pane_count": 1, "agent_status": "blocked" },
+    { "tab_id": "w1:t1", "workspace_id": "w1", "label": "backend", "number": 1, "pane_count": 2, "agent_status": "working" }
+  ],
+  "panes": [],
+  "layouts": [],
+  "agents": [
+    {
+      "agent": "claude",
+      "agent_status": "blocked",
+      "pane_id": "w2:p3",
+      "tab_id": "w2:t1",
+      "workspace_id": "w2",
+      "cwd": "/home/dev/docs",
+      "terminal_title": "! Guia de instalacion",
+      "terminal_title_stripped": "Guia de instalacion",
+      "agent_session": { "agent": "claude", "kind": "id", "source": "herdr:claude", "value": "sess-3" },
+      "state_change_seq": 7,
+      "revision": 2,
+      "focused": false
+    },
+    {
+      "agent": "claude",
+      "agent_status": "working",
+      "pane_id": "w1:p1",
+      "tab_id": "w1:t1",
+      "workspace_id": "w1",
+      "cwd": "/home/dev/api",
+      "terminal_title": "Refactor auth",
+      "terminal_title_stripped": "Refactor auth",
+      "agent_session": { "agent": "claude", "kind": "id", "source": "herdr:claude", "value": "sess-1" },
+      "state_change_seq": 10,
+      "revision": 7,
+      "focused": true
+    },
+    {
+      "agent": "codex",
+      "agent_status": "idle",
+      "pane_id": "w1:p2",
+      "tab_id": "w1:t1",
+      "workspace_id": "w1",
+      "cwd": "/home/dev/api",
+      "terminal_title_stripped": "Tests",
+      "agent_session": { "agent": "codex", "kind": "id", "source": "herdr:codex", "value": "sess-2" },
+      "state_change_seq": 4,
+      "revision": 1,
+      "focused": false
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "name": "herdverse",
+  "version": "0.1.0",
+  "description": "A pixel-art world to watch and attend your herdr AI agents (herdr plugin)",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bridge/cli.mjs",
+    "demo": "node bridge/cli.mjs --demo",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "dashboard",
+    "gemini",
+    "herdr",
+    "herdr-plugin",
+    "pixel-art",
+    "terminal"
+  ],
+  "private": true,
+  "author": "felipevicens",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/felipevicens/herdverse.git"
+  },
+  "bugs": {
+    "url": "https://github.com/felipevicens/herdverse/issues"
+  },
+  "homepage": "https://github.com/felipevicens/herdverse#readme"
+}

@@ -1,0 +1,46 @@
+id = "herdverse"
+name = "Herdverse"
+version = "0.1.0"
+min_herdr_version = "0.9.0"
+description = "Pixel-art world to watch and attend your herdr agents. Local, free, zero tokens."
+platforms = ["linux", "macos"]
+
+# Cada accion abre una pestana de herdr donde corre el puente; al cerrar la pestana se para.
+# El navegador se abre solo con la direccion del visor.
+
+[[actions]]
+id = "open"
+title = "Herdverse: watch agents (read-only)"
+contexts = ["workspace"]
+command = ["node", "bridge/plugin-open.mjs", "viewer"]
+
+[[actions]]
+id = "open-controls"
+title = "Herdverse: watch and control agents"
+contexts = ["workspace"]
+command = ["node", "bridge/plugin-open.mjs", "viewer-controls"]
+
+[[actions]]
+id = "demo"
+title = "Herdverse: demo with simulated agents"
+contexts = ["workspace"]
+command = ["node", "bridge/plugin-open.mjs", "viewer-demo"]
+
+[[panes]]
+id = "viewer"
+title = "Herdverse"
+placement = "tab"
+command = ["node", "bridge/cli.mjs"]
+
+# Con todos los permisos: leer pantallas, contestar permisos, escribir, cambiar de modo y abrir sesiones.
+[[panes]]
+id = "viewer-controls"
+title = "Herdverse (controls)"
+placement = "tab"
+command = ["node", "bridge/cli.mjs", "--allow-read", "--allow-history", "--allow-actions", "--allow-input", "--allow-mode", "--allow-launch"]
+
+[[panes]]
+id = "viewer-demo"
+title = "Herdverse (demo)"
+placement = "tab"
+command = ["node", "bridge/cli.mjs", "--demo"]
