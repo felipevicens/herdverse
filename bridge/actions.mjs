@@ -8,6 +8,7 @@
 //    comprobacion (se lee la pantalla antes y despues de cada tecla);
 //  - solo se contesta a Claude; con otros agentes solo se puede leer o saltar al panel.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +57,25 @@ function tailFooterIndex(lines, re, maxTrailing = 3) {
     if (++nonEmptyAfter > maxTrailing) return -1;
   }
   return -1;
+}
+
+// Huella de la pregunta activa: el bloque entre la ultima linea separadora (─ o ━) y su pie, sin la marca de
+// seleccion ni espacios repetidos. Con las integraciones de herdr el seq no cambia entre dos permisos seguidos
+// (aceptas una edicion y Claude pide un comando al instante), asi que el seq solo no distingue una pregunta de otra.
+export function questionId(text) {
+  const lines = String(text ?? '').split('\n');
+  let footer = tailFooterIndex(lines, FOOTER_RE, 3);
+  if (footer < 0) footer = tailFooterIndex(lines, /Enter to select/i, 3);
+  if (footer < 0) return null;
+  let start = Math.max(0, footer - 40);
+  for (let i = footer - 1; i >= start; i--) {
+    if (/^\s*[─━]{20,}\s*$/.test(lines[i])) { start = i + 1; break; }
+  }
+  const body = lines.slice(start, footer + 1)
+    .map((l) => l.replace(/^\s*[❯>›]\s*/, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+  return createHash('sha256').update(body).digest('hex').slice(0, 16);
 }
 
 // Devuelve el bloque de opciones numeradas (1., 2., ...) anclado al pie activo de una pregunta de Claude.
@@ -325,7 +345,19 @@ export function createActions({ request, state, allowRead = false, allowActions 
   let launching = false;
   let lastLaunch = 0;
   const busyPanes = new Set();
-  const consumedSeq = new Map();
+  // ultima pregunta contestada por panel: { seq, qid }. Sin qid (clientes antiguos) basta el seq, como antes.
+  const consumed = new Map();
+  const wasAnswered = (paneId, seq, qid) => {
+    const c = consumed.get(paneId);
+    return Boolean(c) && c.seq === seq && (!c.qid || !qid || c.qid === qid);
+  };
+  const checkQid = (qid) => {
+    if (qid !== undefined && qid !== null && (typeof qid !== 'string' || !/^[0-9a-f]{16}$/.test(qid))) throw new ActionError(400, 'bad_qid', 'qid is not valid');
+  };
+  // el visor manda la huella de la pregunta que vio; si en pantalla hay otra (aunque el seq sea el mismo), no se envia nada
+  const sameQuestion = (qid, text) => {
+    if (qid && questionId(text) !== qid) throw new ActionError(409, 'stale', 'the question on screen changed');
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const withPaneLock = async (paneId, fn) => {
     if (busyPanes.has(paneId)) throw new ActionError(409, 'pane_busy', 'another action is already running on this pane');
@@ -392,17 +424,18 @@ export function createActions({ request, state, allowRead = false, allowActions 
       const answerable = a.agent === 'claude' && a.agent_status === 'blocked' && !trust
         && pickChoice(options, 'yes') && pickChoice(options, 'no');
       const form = a.agent === 'claude' && a.agent_status === 'blocked' && !trust ? parseChoices(text) : null;
-      return { pane_id: paneId, seq: a.state_change_seq ?? 0, agent: a.agent, status: a.agent_status, answerable: Boolean(answerable), choices: form ? form.options.filter((o) => o.offered).map((o) => ({ n: o.n, label: o.label })) : null, ask: form?.question ?? null, trust, folder: trustInfo?.folder ?? null, trustable: Boolean(trustInfo) && TRUST_AGENTS.includes(a.agent) && a.agent_status === 'blocked', options, text };
+      return { pane_id: paneId, seq: a.state_change_seq ?? 0, agent: a.agent, status: a.agent_status, answerable: Boolean(answerable), choices: form ? form.options.filter((o) => o.offered).map((o) => ({ n: o.n, label: o.label })) : null, ask: form?.question ?? null, qid: questionId(text), trust, folder: trustInfo?.folder ?? null, trustable: Boolean(trustInfo) && TRUST_AGENTS.includes(a.agent) && a.agent_status === 'blocked', options, text };
     },
 
-    async answer({ pane_id: paneId, seq, choice } = {}) {
+    async answer({ pane_id: paneId, seq, qid, choice } = {}) {
       if (!allowActions) throw new ActionError(403, 'actions_disabled', 'actions are turned off (use --allow-actions)');
       knownPane(paneId);
       if (!Number.isInteger(seq)) throw new ActionError(400, 'bad_seq', 'seq is not valid');
+      checkQid(qid);
       if (choice !== 'yes' && choice !== 'no') throw new ActionError(400, 'bad_choice', 'choice must be yes or no');
 
       return withPaneLock(paneId, async () => {
-        if (consumedSeq.get(paneId) === seq) throw new ActionError(409, 'stale', 'that question was already answered');
+        if (wasAnswered(paneId, seq, qid)) throw new ActionError(409, 'stale', 'that question was already answered');
         const stale = (a) => a.agent_status !== 'blocked' || a.state_change_seq !== seq;
         const first = await info(paneId);
         if (first.agent !== 'claude') throw new ActionError(422, 'not_claude', 'only Claude can be answered from the viewer');
@@ -410,12 +443,14 @@ export function createActions({ request, state, allowRead = false, allowActions 
 
         const text = await visible(paneId, 'visible', 80);
         if (isTrustPrompt(text)) throw new ActionError(422, 'trust_prompt', 'the folder trust prompt can only be answered in the herdr pane');
+        sameQuestion(qid, text);
         const option = pickChoice(parseOptions(text), choice);
         if (!option) throw new ActionError(422, 'no_option', 'the question is not recognized; answer it in the herdr pane');
 
         // ultima comprobacion pegada al envio: si algo cambio mientras se leia, no se manda nada
         if (stale(await info(paneId))) throw new ActionError(409, 'stale', 'the agent changed while the screen was being read');
-        consumedSeq.set(paneId, seq);
+        if (qid) sameQuestion(qid, await visible(paneId, 'visible', 80));
+        consumed.set(paneId, { seq, qid: questionId(text) });
         await request('agent.send_keys', { target: paneId, keys: [String(option.n)] });
         return { ok: true, sent: option.label };
       });
@@ -423,20 +458,22 @@ export function createActions({ request, state, allowRead = false, allowActions 
 
     // Elige una opcion de un formulario de Claude: mueve la seleccion con las flechas, comprueba en pantalla
     // que quedo en la opcion pedida (misma etiqueta) y solo entonces pulsa Enter.
-    async choose({ pane_id: paneId, seq, n, label } = {}) {
+    async choose({ pane_id: paneId, seq, qid, n, label } = {}) {
       if (!allowActions) throw new ActionError(403, 'actions_disabled', 'actions are turned off (use --allow-actions)');
       knownPane(paneId);
       if (!Number.isInteger(seq)) throw new ActionError(400, 'bad_seq', 'seq is not valid');
+      checkQid(qid);
       if (!Number.isInteger(n) || n < 1 || n > 9 || typeof label !== 'string') throw new ActionError(400, 'bad_choice', 'n and label are not valid');
 
       return withPaneLock(paneId, async () => {
-        if (consumedSeq.get(paneId) === seq) throw new ActionError(409, 'stale', 'that question was already answered');
+        if (wasAnswered(paneId, seq, qid)) throw new ActionError(409, 'stale', 'that question was already answered');
         const stale = (a) => a.agent_status !== 'blocked' || a.state_change_seq !== seq;
         const first = await info(paneId);
         if (first.agent !== 'claude') throw new ActionError(422, 'not_claude', 'only Claude can be answered from the viewer');
         if (stale(first)) throw new ActionError(409, 'stale', 'the agent is no longer on that question');
         const text = await visible(paneId, 'visible', 80);
         if (isTrustPrompt(text)) throw new ActionError(422, 'trust_prompt', 'the folder trust prompt is a separate action');
+        sameQuestion(qid, text);
         const before = parseChoices(text);
         const target = before?.options.findIndex((o) => o.n === n && o.label === label && o.offered) ?? -1;
         if (target < 0) throw new ActionError(422, 'no_option', 'the option is not recognized on screen; answer it in the herdr pane');
@@ -449,7 +486,8 @@ export function createActions({ request, state, allowRead = false, allowActions 
           if (after?.options.findIndex((o) => o.selected) !== target) throw new ActionError(409, 'selection', 'the option could not be selected; answer it in the herdr pane');
         }
         if (stale(await info(paneId))) throw new ActionError(409, 'stale', 'the agent changed while the screen was being read');
-        consumedSeq.set(paneId, seq);
+        if (qid) sameQuestion(qid, await visible(paneId, 'visible', 80));
+        consumed.set(paneId, { seq, qid: questionId(text) });
         await request('agent.send_keys', { target: paneId, keys: ['enter'] });
         return { ok: true, sent: label };
       });
@@ -519,18 +557,21 @@ export function createActions({ request, state, allowRead = false, allowActions 
 
     // Acepta el aviso de confianza de carpeta ("Yes, I trust this folder"). Comprueba la carpeta confirmada
     // frente al aviso activo y al cwd real del agente, mueve la seleccion con las flechas, verifica y pulsa Enter.
-    async trust({ pane_id: paneId, seq, folder } = {}) {
+    async trust({ pane_id: paneId, seq, qid, folder } = {}) {
       if (!allowActions) throw new ActionError(403, 'actions_disabled', 'actions are turned off (use --allow-actions)');
       knownPane(paneId);
       if (!Number.isInteger(seq)) throw new ActionError(400, 'bad_seq', 'seq is not valid');
+      checkQid(qid);
       return withPaneLock(paneId, async () => {
-        if (consumedSeq.get(paneId) === seq) throw new ActionError(409, 'stale', 'that question was already answered');
+        if (wasAnswered(paneId, seq, qid)) throw new ActionError(409, 'stale', 'that question was already answered');
         const stale = (a) => a.agent_status !== 'blocked' || a.state_change_seq !== seq;
         const first = await info(paneId);
         if (!TRUST_AGENTS.includes(first.agent)) throw new ActionError(422, 'not_claude', 'only Claude and Codex trust prompts can be answered from the viewer');
         if (stale(first)) throw new ActionError(409, 'stale', 'the agent is no longer on that question');
         if (typeof folder !== 'string' || !folder.trim()) throw new ActionError(400, 'bad_folder', 'folder confirmation is required');
-        const before = parseTrust(await visible(paneId, 'visible', 80), first.agent);
+        const shown = await visible(paneId, 'visible', 80);
+        sameQuestion(qid, shown);
+        const before = parseTrust(shown, first.agent);
         if (!before) throw new ActionError(422, 'no_trust_prompt', 'the trust prompt is not recognized; answer it in the herdr pane');
         if (before.folder !== folder.trim()) throw new ActionError(409, 'folder_mismatch', 'the prompt folder does not match the confirmed folder');
         if (typeof first.cwd === 'string' && first.cwd.trim()) {
@@ -550,7 +591,8 @@ export function createActions({ request, state, allowRead = false, allowActions 
           if (after?.options.findIndex((o) => o.selected) !== target) throw new ActionError(409, 'selection', 'the option could not be selected; answer it in the herdr pane');
         }
         if (stale(await info(paneId))) throw new ActionError(409, 'stale', 'the agent changed while the screen was being read');
-        consumedSeq.set(paneId, seq);
+        if (qid) sameQuestion(qid, await visible(paneId, 'visible', 80));
+        consumed.set(paneId, { seq, qid: questionId(shown) });
         await request('agent.send_keys', { target: paneId, keys: ['enter'] });
         return { ok: true, folder: before.folder };
       });

@@ -115,6 +115,7 @@ export default {
   'err.bad_mode': 'Modo no válido',
   'err.bad_pane': 'Panel no válido',
   'err.bad_seq': 'Número de secuencia no válido',
+  'err.bad_qid': 'Identificador de pregunta no válido',
   'err.bad_text': 'El texto debe ser una línea de 1 a 800 caracteres, sin caracteres de control',
   'err.blocked': 'El agente está esperando una respuesta: contéstala antes',
   'err.busy': 'Ya se está abriendo una sesión',

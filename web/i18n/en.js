@@ -115,6 +115,7 @@ export default {
   'err.bad_mode': 'Not a valid mode',
   'err.bad_pane': 'Not a valid pane',
   'err.bad_seq': 'Not a valid sequence number',
+  'err.bad_qid': 'Not a valid question id',
   'err.bad_text': 'The text must be one line of 1 to 800 characters, without control characters',
   'err.blocked': 'The agent is waiting for an answer: answer it first',
   'err.busy': 'A session is already being opened',

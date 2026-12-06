@@ -245,7 +245,7 @@ export function createPanel({ token, getAgent, getCaps }) {
       choicesBox.dataset.key = key;
       choicesBox.replaceChildren(...(choices ?? []).map((c) => {
         const b = button(`${c.n}. ${c.label}`, 'hv-choice'); b.title = c.label; b.dataset.n = c.n; b.dataset.label = c.label;
-        b.addEventListener('click', () => act('/actions/choose', { pane_id: current, seq: question.seq, n: c.n, label: c.label }, (r) => t('panel.msg.sentLabel', { label: r.sent })));
+        b.addEventListener('click', () => act('/actions/choose', { pane_id: current, seq: question.seq, qid: question.qid, n: c.n, label: c.label }, (r) => t('panel.msg.sentLabel', { label: r.sent })));
         return b;
       }));
     }
@@ -347,7 +347,7 @@ export function createPanel({ token, getAgent, getCaps }) {
     busy = true;
     paintButtons(getAgent(current));
     try {
-      const r = await api('/actions/answer', { method: 'POST', body: { pane_id: current, seq: question.seq, choice } });
+      const r = await api('/actions/answer', { method: 'POST', body: { pane_id: current, seq: question.seq, qid: question.qid, choice } });
       say(t('panel.msg.sentLabel', { label: r.sent }));
     } catch (err) {
       say(err.message, true);
@@ -461,7 +461,7 @@ export function createPanel({ token, getAgent, getCaps }) {
     if (!question?.trustable || !question.folder) return;
     const safeFolder = String(question.folder).replace(/[\p{Cc}\p{Cf}]/gu, '');
     if (!safeFolder || !window.confirm(t('panel.confirm.trust', { folder: safeFolder, agent: ({ claude: 'Claude', codex: 'Codex' })[getAgent(current)?.kind] ?? '' }))) return;
-    act('/actions/trust', { pane_id: current, seq: question.seq, folder: question.folder }, (r) => t('panel.msg.trusted', { folder: r.folder || '' }));
+    act('/actions/trust', { pane_id: current, seq: question.seq, qid: question.qid, folder: question.folder }, (r) => t('panel.msg.trusted', { folder: r.folder || '' }));
   });
   for (const b of modeBtns) {
     b.addEventListener('click', () => {

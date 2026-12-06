@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createState } from '../bridge/state.mjs';
 import { HerdrError } from '../bridge/herdr-client.mjs';
-import { ActionError, createActions, isTrustPrompt, parseChoices, parseMode, parseOptions, parseTrust, pickChoice } from '../bridge/actions.mjs';
+import { ActionError, createActions, isTrustPrompt, parseChoices, parseMode, parseOptions, parseTrust, pickChoice, questionId } from '../bridge/actions.mjs';
 
 const fx = (n) => fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
 const BASH = fx('bash-permission.txt');
@@ -49,13 +49,14 @@ function setup({ agent = 'claude', status = 'blocked', seq = 7, screen = BASH, a
   const calls = [];
   const live = { agent, agent_status: status, state_change_seq: seq };
   const hooks = { afterRead: null };
+  const view = { screen };
   const request = async (method, params) => {
     calls.push([method, params]);
     if (method === 'agent.get') return { type: 'agent_info', agent: { ...live } };
-    if (method === 'agent.read') { const r = { type: 'pane_read', read: { text: screen } }; hooks.afterRead?.(live); return r; }
+    if (method === 'agent.read') { const r = { type: 'pane_read', read: { text: view.screen } }; hooks.afterRead?.(live); return r; }
     return { type: 'ok' };
   };
-  return { actions: createActions({ request, state, allowActions, allowRead }), calls, live, hooks };
+  return { actions: createActions({ request, state, allowActions, allowRead }), calls, live, hooks, view };
 }
 
 const sent = (calls) => calls.filter(([m]) => m === 'agent.send_keys');
@@ -887,4 +888,65 @@ test('trust de Codex: la opcion de confiar ya esta marcada, solo pulsa Enter, y 
   h.s.sel = 1;
   await h.actions.trust({ pane_id: 'w1:p1', seq: 4, folder: '/tmp/proyecto' });
   assert.deepEqual(keysOf(h.calls), ['up', 'enter']);
+});
+
+// Con las integraciones de herdr (0.9.5) dos permisos seguidos de Claude comparten state_change_seq:
+// aceptas una edicion y al instante pide un comando. La huella del texto los distingue.
+const BASH2 = BASH.replace('Create empty file outside working directory', 'Run the tests').replace('touch /home/<usuario>/permtest-outside.txt', 'npm test');
+
+test('questionId: misma pregunta, misma huella aunque cambie la seleccion; otra pregunta, otra huella', () => {
+  const q = questionId(BASH);
+  assert.match(q, /^[0-9a-f]{16}$/);
+  const movida = BASH.replace('\u276f 1. Yes', '  1. Yes').replace('  4. No', '\u276f 4. No');
+  assert.notEqual(movida, BASH);
+  assert.equal(questionId(movida), q);
+  assert.notEqual(questionId(BASH2), q);
+  assert.equal(questionId('sin pregunta en pantalla'), null);
+});
+
+test('dos permisos seguidos con el mismo seq: el segundo se contesta', async () => {
+  const { actions, calls, view } = setup();
+  const q1 = await actions.question('w1:p1');
+  await actions.answer({ pane_id: 'w1:p1', seq: q1.seq, qid: q1.qid, choice: 'yes' });
+  view.screen = BASH2;
+  const q2 = await actions.question('w1:p1');
+  assert.equal(q2.seq, q1.seq);
+  assert.notEqual(q2.qid, q1.qid);
+  const r = await actions.answer({ pane_id: 'w1:p1', seq: q2.seq, qid: q2.qid, choice: 'no' });
+  assert.deepEqual(r, { ok: true, sent: 'No' });
+  assert.deepEqual(sent(calls).map(([, p]) => p.keys), [['1'], ['4']]);
+});
+
+test('la misma pregunta dos veces sigue rechazandose, con y sin qid', async () => {
+  const { actions, calls } = setup();
+  const q = await actions.question('w1:p1');
+  await actions.answer({ pane_id: 'w1:p1', seq: q.seq, qid: q.qid, choice: 'yes' });
+  await assert.rejects(actions.answer({ pane_id: 'w1:p1', seq: q.seq, qid: q.qid, choice: 'yes' }), (e) => e.status === 409);
+  await assert.rejects(actions.answer({ pane_id: 'w1:p1', seq: q.seq, choice: 'yes' }), (e) => e.status === 409);
+  assert.equal(sent(calls).length, 1);
+});
+
+test('si en pantalla hay otra pregunta que la que vio el visor: 409 y nada enviado', async () => {
+  const { actions, calls, view } = setup();
+  const q = await actions.question('w1:p1');
+  view.screen = BASH2;
+  await assert.rejects(actions.answer({ pane_id: 'w1:p1', seq: q.seq, qid: q.qid, choice: 'yes' }), (e) => e.status === 409 && e.code === 'stale');
+  await assert.rejects(actions.choose({ pane_id: 'w1:p1', seq: q.seq, qid: q.qid, n: 1, label: 'Yes' }), (e) => e.status === 409);
+  assert.equal(sent(calls).length, 0);
+});
+
+test('la pregunta cambia justo antes de enviar: no se envia', async () => {
+  const { actions, calls, view, hooks } = setup();
+  const q = await actions.question('w1:p1');
+  hooks.afterRead = () => { view.screen = BASH2; };
+  await assert.rejects(actions.answer({ pane_id: 'w1:p1', seq: q.seq, qid: q.qid, choice: 'yes' }), (e) => e.status === 409);
+  assert.equal(sent(calls).length, 0);
+});
+
+test('un qid con formato raro se rechaza con 400', async () => {
+  const { actions, calls } = setup();
+  for (const qid of [12, 'zz', 'ABCDEF0123456789', {}]) {
+    await assert.rejects(actions.answer({ pane_id: 'w1:p1', seq: 7, qid, choice: 'yes' }), (e) => e.status === 400 && e.code === 'bad_qid');
+  }
+  assert.equal(calls.length, 0);
 });
