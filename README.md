@@ -33,6 +33,12 @@ From herdr, with the plugin action picker or `herdr plugin action invoke`:
 
 Each action opens a herdr tab where the bridge runs, and the browser opens the viewer. If it does not open, copy the `viewer:` address from that tab. **Close the tab to stop it.**
 
+On WSL, the browser is opened with `wslview`. Ubuntu on WSL ships `xdg-open` but not `wslview`, and then nothing opens. Install it once, close the Herdverse tab and run the action again:
+
+```sh
+sudo apt update && sudo apt install -y wslu
+```
+
 Without the plugin, with the repo cloned: `node bridge/cli.mjs --demo` (simulated agents) or `node bridge/cli.mjs` (your agents, with herdr running).
 
 ## What you see
